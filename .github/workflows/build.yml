@@ -35,9 +35,28 @@ jobs:
           cp Makefile LICENSE README.md sdk/package/mf269-led-controller/
           cp -a src files sdk/package/mf269-led-controller/
 
+      - name: Inspect SDK package providers
+        run: |
+          echo "===== UCI PACKAGE SOURCES ====="
+          for f in \
+            sdk/package/system/uci/Makefile \
+            sdk/feeds/base/system/uci/Makefile \
+            sdk/feeds/base_root/package/system/uci/Makefile; do
+            if [ -f "$f" ]; then
+              echo "FOUND: $f"
+            fi
+          done
+          echo "===== FEED CONFIGURATION ====="
+          cat sdk/feeds.conf.default 2>/dev/null || true
+
+      - name: Initialize SDK configuration
+        run: |
+          TERM=xterm make -C sdk defconfig
+          test -s sdk/.config
+
       - name: Compile APK
         run: |
-          make -C sdk package/mf269-led-controller/compile V=s
+          TERM=xterm make -C sdk package/mf269-led-controller/compile V=s
 
       - name: Verify package
         run: |
