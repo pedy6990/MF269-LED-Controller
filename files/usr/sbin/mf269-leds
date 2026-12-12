@@ -1,0 +1,77 @@
+#!/bin/sh
+
+CONFIG="mf269-leds"
+SERVICE="/etc/init.d/mf269-leds"
+
+usage() {
+    echo "Usage: mf269-leds {enable|disable|status|set CHANNEL VALUE}"
+    echo "Channels: wifi-blue wifi-orange network-blue network-orange"
+    exit 2
+}
+
+set_enabled() {
+    uci set "$CONFIG.main.enabled=$1" || exit 1
+    uci commit "$CONFIG" || exit 1
+
+    if [ "$1" = "1" ]; then
+        "$SERVICE" enable
+        "$SERVICE" restart
+    else
+        "$SERVICE" stop
+        "$SERVICE" disable
+    fi
+}
+
+case "$1" in
+    enable)
+        set_enabled 1
+        ;;
+    disable)
+        set_enabled 0
+        ;;
+    status)
+        echo "Enabled: $(uci -q get "$CONFIG.main.enabled")"
+        echo "Daemon:"
+        ubus call service list '{"name":"mf269-leds","verbose":true}' 2>/dev/null
+        echo "LED devices:"
+        for name in \
+            mf269:blue:wifi \
+            mf269:orange:wifi \
+            mf269:blue:network \
+            mf269:orange:network
+        do
+            if [ -r "/sys/class/leds/$name/brightness" ]; then
+                printf '%s: ' "$name"
+                cat "/sys/class/leds/$name/brightness"
+            else
+                echo "$name: not registered"
+            fi
+        done
+        ;;
+    set)
+        [ "$#" -eq 3 ] || usage
+        case "$2" in
+            wifi-blue)     section="wifi_blue"; led="mf269:blue:wifi" ;;
+            wifi-orange)   section="wifi_orange"; led="mf269:orange:wifi" ;;
+            network-blue)  section="network_blue"; led="mf269:blue:network" ;;
+            network-orange) section="network_orange"; led="mf269:orange:network" ;;
+            *) usage ;;
+        esac
+
+        case "$3" in
+            ''|*[!0-9]*) usage ;;
+        esac
+        [ "$3" -le 255 ] 2>/dev/null || usage
+        [ -w "/sys/class/leds/$led/brightness" ] || {
+            echo "LED is not registered: $led" >&2
+            exit 1
+        }
+
+        echo "$3" > "/sys/class/leds/$led/brightness" || exit 1
+        uci set "$CONFIG.$section.brightness=$3" || exit 1
+        uci commit "$CONFIG" || exit 1
+        ;;
+    *)
+        usage
+        ;;
+esac

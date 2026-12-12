@@ -1,0 +1,52 @@
+name: Build MF269 LED Controller
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zstd
+
+      - name: Download OpenWrt SDK
+        run: |
+          SDK_FILE="openwrt-sdk-25.12.0-qualcommax-ipq807x_gcc-14.3.0_musl.Linux-x86_64.tar.zst"
+          SDK_URL="https://downloads.openwrt.org/releases/25.12.0/targets/qualcommax/ipq807x/$SDK_FILE"
+          curl -fL "$SDK_URL" -o "$SDK_FILE"
+          echo "41972153983085eb8373b4d88fba1533f3d738bf5721512b56ce9cc8ec303339  $SDK_FILE" | sha256sum -c
+          mkdir sdk
+          tar --zstd -xf "$SDK_FILE" --strip-components=1 -C sdk
+
+      - name: Prepare package
+        run: |
+          mkdir -p sdk/package/mf269-led-controller
+          cp Makefile LICENSE README.md sdk/package/mf269-led-controller/
+          cp -a src files sdk/package/mf269-led-controller/
+
+      - name: Compile APK
+        run: |
+          make -C sdk package/mf269-led-controller/compile V=s
+
+      - name: Verify package
+        run: |
+          find sdk/bin/packages -type f -name 'mf269-led-controller*.apk' -print
+          test -n "$(find sdk/bin/packages -type f -name 'mf269-led-controller*.apk' -print -quit)"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mf269-led-controller-openwrt-25.12.0
+          path: sdk/bin/packages/**/*.apk
+          if-no-files-found: error

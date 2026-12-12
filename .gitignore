@@ -1,0 +1,10 @@
+check-uleds
+check-uleds-abi
+*.o
+*.a
+*.so
+*.apk
+*.ipk
+build/
+dist/
+.DS_Store
