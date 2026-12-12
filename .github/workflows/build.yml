@@ -49,6 +49,13 @@ jobs:
           echo "===== FEED CONFIGURATION ====="
           cat sdk/feeds.conf.default 2>/dev/null || true
 
+      - name: Install UCI build dependency
+        run: |
+          cd sdk
+          ./scripts/feeds update base
+          ./scripts/feeds install -p base uci
+          cd ..
+
       - name: Initialize SDK configuration
         run: |
           TERM=xterm make -C sdk defconfig
