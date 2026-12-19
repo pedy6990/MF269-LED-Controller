@@ -1,77 +1,125 @@
 #!/bin/sh
 
 CONFIG="mf269-leds"
-SERVICE="/etc/init.d/mf269-leds"
+BUS="$(uci -q get $CONFIG.main.bus || echo 0)"
+ADDR="$(uci -q get $CONFIG.main.address || echo 0x5b)"
 
-usage() {
-    echo "Usage: mf269-leds {enable|disable|status|set CHANNEL VALUE}"
-    echo "Channels: wifi-blue wifi-orange network-blue network-orange"
-    exit 2
+write_reg() {
+    i2cset -y "$BUS" "$ADDR" "$1" "$2"
 }
 
-set_enabled() {
-    uci set "$CONFIG.main.enabled=$1" || exit 1
-    uci commit "$CONFIG" || exit 1
+read_reg() {
+    i2cget -y "$BUS" "$ADDR" "$1"
+}
 
-    if [ "$1" = "1" ]; then
-        "$SERVICE" enable
-        "$SERVICE" restart
-    else
-        "$SERVICE" stop
-        "$SERVICE" disable
-    fi
+check_chip() {
+    ID="$(read_reg 0x10 2>/dev/null || true)"
+    [ "$ID" = "0x23" ] || {
+        echo "ERROR: AW9106B not responding. ID=$ID"
+        return 1
+    }
+}
+
+write_pwm() {
+    HEX="$(printf '0x%02x' "$2")"
+    write_reg "$1" "$HEX"
+}
+
+apply_saved() {
+    write_reg 0x12 0xfe
+    write_reg 0x13 0xf4
+
+    write_pwm 0x20 "$(uci -q get $CONFIG.wifi_blue.brightness || echo 128)"
+    write_pwm 0x21 "$(uci -q get $CONFIG.wifi_orange.brightness || echo 128)"
+    write_pwm 0x23 "$(uci -q get $CONFIG.network_blue.brightness || echo 128)"
+    write_pwm 0x24 "$(uci -q get $CONFIG.network_orange.brightness || echo 128)"
 }
 
 case "$1" in
     enable)
-        set_enabled 1
+        check_chip || exit 1
+        apply_saved
+        uci set $CONFIG.main.enabled=1
+        uci commit $CONFIG
+        echo "MF269 LED Controller enabled."
         ;;
-    disable)
-        set_enabled 0
-        ;;
-    status)
-        echo "Enabled: $(uci -q get "$CONFIG.main.enabled")"
-        echo "Daemon:"
-        ubus call service list '{"name":"mf269-leds","verbose":true}' 2>/dev/null
-        echo "LED devices:"
-        for name in \
-            mf269:blue:wifi \
-            mf269:orange:wifi \
-            mf269:blue:network \
-            mf269:orange:network
-        do
-            if [ -r "/sys/class/leds/$name/brightness" ]; then
-                printf '%s: ' "$name"
-                cat "/sys/class/leds/$name/brightness"
-            else
-                echo "$name: not registered"
-            fi
-        done
-        ;;
-    set)
-        [ "$#" -eq 3 ] || usage
-        case "$2" in
-            wifi-blue)     section="wifi_blue"; led="mf269:blue:wifi" ;;
-            wifi-orange)   section="wifi_orange"; led="mf269:orange:wifi" ;;
-            network-blue)  section="network_blue"; led="mf269:blue:network" ;;
-            network-orange) section="network_orange"; led="mf269:orange:network" ;;
-            *) usage ;;
-        esac
 
-        case "$3" in
-            ''|*[!0-9]*) usage ;;
-        esac
-        [ "$3" -le 255 ] 2>/dev/null || usage
-        [ -w "/sys/class/leds/$led/brightness" ] || {
-            echo "LED is not registered: $led" >&2
+    disable)
+        check_chip || exit 1
+        write_pwm 0x20 0
+        write_pwm 0x21 0
+        write_pwm 0x23 0
+        write_pwm 0x24 0
+        uci set $CONFIG.main.enabled=0
+        uci commit $CONFIG
+        echo "Controller disabled."
+        ;;
+
+    set)
+        [ "$#" -eq 3 ] || {
+            echo "Usage: mf269-leds set CHANNEL VALUE"
+            exit 2
+        }
+
+        [ "$(uci -q get $CONFIG.main.enabled)" = "1" ] || {
+            echo "Controller disabled. Run: mf269-leds enable"
             exit 1
         }
 
-        echo "$3" > "/sys/class/leds/$led/brightness" || exit 1
-        uci set "$CONFIG.$section.brightness=$3" || exit 1
-        uci commit "$CONFIG" || exit 1
+        VALUE="$3"
+        case "$VALUE" in
+            ''|*[!0-9]*)
+                echo "Brightness must be 0..255"
+                exit 2
+                ;;
+        esac
+
+        [ "$VALUE" -le 255 ] || {
+            echo "Brightness must be 0..255"
+            exit 2
+        }
+
+        case "$2" in
+            wifi-blue) SECTION=wifi_blue; REG=0x20 ;;
+            wifi-orange) SECTION=wifi_orange; REG=0x21 ;;
+            network-blue) SECTION=network_blue; REG=0x23 ;;
+            network-orange) SECTION=network_orange; REG=0x24 ;;
+            *)
+                echo "Unknown channel"
+                exit 2
+                ;;
+        esac
+
+        check_chip || exit 1
+        write_pwm "$REG" "$VALUE"
+        uci set "$CONFIG.$SECTION.brightness=$VALUE"
+        uci commit "$CONFIG"
+        echo "$2 brightness=$VALUE saved."
         ;;
+
+    status)
+        echo "Controller: $(uci -q get $CONFIG.main.enabled)"
+        echo "AW9106B ID: $(read_reg 0x10)"
+        echo "PWM registers:"
+        for R in 0x20 0x21 0x23 0x24; do
+            echo "$R = $(read_reg "$R")"
+        done
+        echo "Saved brightness:"
+        for C in wifi_blue wifi_orange network_blue network_orange; do
+            echo "$C = $(uci -q get $CONFIG.$C.brightness)"
+        done
+        ;;
+
     *)
-        usage
+        echo "MF269 LED Controller"
+        echo "Commands:"
+        echo "  mf269-leds enable"
+        echo "  mf269-leds disable"
+        echo "  mf269-leds status"
+        echo "  mf269-leds set wifi-blue 128"
+        echo "  mf269-leds set wifi-orange 128"
+        echo "  mf269-leds set network-blue 128"
+        echo "  mf269-leds set network-orange 128"
+        exit 2
         ;;
 esac

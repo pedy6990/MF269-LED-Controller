@@ -24,39 +24,29 @@ jobs:
         run: |
           SDK_FILE="openwrt-sdk-25.12.0-qualcommax-ipq807x_gcc-14.3.0_musl.Linux-x86_64.tar.zst"
           SDK_URL="https://downloads.openwrt.org/releases/25.12.0/targets/qualcommax/ipq807x/$SDK_FILE"
+
           curl -fL "$SDK_URL" -o "$SDK_FILE"
+
           echo "41972153983085eb8373b4d88fba1533f3d738bf5721512b56ce9cc8ec303339  $SDK_FILE" | sha256sum -c
+
           mkdir sdk
           tar --zstd -xf "$SDK_FILE" --strip-components=1 -C sdk
+
+      - name: Prepare feeds
+        run: |
+          cd sdk
+          ./scripts/feeds update base packages luci
+          ./scripts/feeds install -p base uci
+          ./scripts/feeds install -p packages i2c-tools
+          ./scripts/feeds install -p luci luci-lib-nixio
 
       - name: Prepare package
         run: |
           mkdir -p sdk/package/mf269-led-controller
           cp Makefile LICENSE README.md sdk/package/mf269-led-controller/
-          cp -a src files sdk/package/mf269-led-controller/
+          cp -a files sdk/package/mf269-led-controller/
 
-      - name: Inspect SDK package providers
-        run: |
-          echo "===== UCI PACKAGE SOURCES ====="
-          for f in \
-            sdk/package/system/uci/Makefile \
-            sdk/feeds/base/system/uci/Makefile \
-            sdk/feeds/base_root/package/system/uci/Makefile; do
-            if [ -f "$f" ]; then
-              echo "FOUND: $f"
-            fi
-          done
-          echo "===== FEED CONFIGURATION ====="
-          cat sdk/feeds.conf.default 2>/dev/null || true
-
-      - name: Install UCI build dependency
-        run: |
-          cd sdk
-          ./scripts/feeds update base
-          ./scripts/feeds install -p base uci
-          cd ..
-
-      - name: Initialize SDK configuration
+      - name: Initialize SDK
         run: |
           TERM=xterm make -C sdk defconfig
           test -s sdk/.config
@@ -65,14 +55,16 @@ jobs:
         run: |
           TERM=xterm make -C sdk package/mf269-led-controller/compile V=s
 
-      - name: Verify package
+      - name: Collect package
         run: |
-          find sdk/bin/packages -type f -name 'mf269-led-controller*.apk' -print
-          test -n "$(find sdk/bin/packages -type f -name 'mf269-led-controller*.apk' -print -quit)"
+          mkdir -p dist
+          find sdk/bin/packages -type f -name 'mf269-led-controller*.apk' -exec cp {} dist/ \;
+          test -n "$(find dist -type f -name '*.apk' -print -quit)"
+          ls -lh dist/
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: mf269-led-controller-openwrt-25.12.0
-          path: sdk/bin/packages/**/*.apk
+          path: dist/*.apk
           if-no-files-found: error
