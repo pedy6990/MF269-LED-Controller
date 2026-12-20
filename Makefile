@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=mf269-led-controller
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_LICENSE:=GPL-2.0-only
 PKG_LICENSE_FILES:=LICENSE
@@ -30,6 +30,7 @@ endef
 define Package/mf269-led-controller/install
 	$(INSTALL_DIR) $(1)/usr/sbin
 	$(INSTALL_BIN) ./files/usr/sbin/mf269-leds $(1)/usr/sbin/
+	$(INSTALL_BIN) ./files/usr/sbin/mf269-led-triggers $(1)/usr/sbin/
 	$(INSTALL_BIN) ./files/usr/sbin/mf269-uled-save-loop.sh $(1)/usr/sbin/
 	$(INSTALL_BIN) ./files/usr/sbin/mf269-uled-worker.lua $(1)/usr/sbin/
 
@@ -43,9 +44,12 @@ endef
 define Package/mf269-led-controller/postinst
 #!/bin/sh
 if [ -z "$${IPKG_INSTROOT}" ]; then
+	/usr/sbin/mf269-led-triggers || exit 1
 	/usr/sbin/mf269-leds enable || exit 1
 	/etc/init.d/mf269-uleds enable
 	/etc/init.d/mf269-uleds start
+	sleep 2
+	[ ! -x /etc/init.d/led ] || /etc/init.d/led restart
 fi
 exit 0
 endef

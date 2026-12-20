@@ -1,0 +1,57 @@
+#!/bin/sh
+
+CONFIG="system"
+MARKER="/etc/mf269-led-triggers.defaults-applied"
+
+[ -e "$MARKER" ] && exit 0
+
+remove_led_entries() {
+    local led="$1"
+    local section
+
+    while true; do
+        section="$(uci -q show "$CONFIG" | sed -n \
+            "/^system\.@led\[[0-9][0-9]*\]\.sysfs='$led'$/s/\.sysfs=.*//p" | head -n 1)"
+
+        [ -n "$section" ] || break
+        uci -q delete "$section" || return 1
+    done
+}
+
+add_led() {
+    local name="$1"
+    local device="$2"
+    local mode="$3"
+    local section
+
+    section="$(uci add system led)" || return 1
+
+    uci set "system.$section.sysfs=$name" || return 1
+    uci set "system.$section.trigger=netdev" || return 1
+    uci set "system.$section.dev=$device" || return 1
+
+    if [ "$mode" = "link" ]; then
+        uci set "system.$section.mode=link" || return 1
+    else
+        uci add_list "system.$section.mode=tx" || return 1
+        uci add_list "system.$section.mode=rx" || return 1
+    fi
+}
+
+for led in \
+    mf269:blue:network \
+    mf269:orange:network \
+    mf269:blue:wifi \
+    mf269:orange:wifi
+do
+    remove_led_entries "$led" || exit 1
+done
+
+add_led mf269:blue:network wan link || exit 1
+add_led mf269:orange:network wan traffic || exit 1
+add_led mf269:blue:wifi br-lan link || exit 1
+add_led mf269:orange:wifi br-lan traffic || exit 1
+
+uci commit system || exit 1
+
+touch "$MARKER"
