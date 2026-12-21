@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=mf269-led-controller
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 
 PKG_LICENSE:=GPL-2.0-only
 PKG_LICENSE_FILES:=LICENSE
@@ -13,7 +13,7 @@ define Package/mf269-led-controller
   SECTION:=utils
   CATEGORY:=Utilities
   TITLE:=ZTE MF269 LED Controller
-  DEPENDS:=+lua +luci-lib-nixio +uci +i2c-tools +kmod-i2c-core +kmod-leds-uleds
+  DEPENDS:=+lua +luci-lib-nixio +uci +i2c-tools +kmod-i2c-core +kmod-leds-uleds +gpiod-tools
 endef
 
 define Package/mf269-led-controller/description
@@ -31,11 +31,13 @@ define Package/mf269-led-controller/install
 	$(INSTALL_DIR) $(1)/usr/sbin
 	$(INSTALL_BIN) ./files/usr/sbin/mf269-leds $(1)/usr/sbin/
 	$(INSTALL_BIN) ./files/usr/sbin/mf269-led-triggers $(1)/usr/sbin/
+	$(INSTALL_BIN) ./files/usr/sbin/mf269-aw9106b-init-loop.sh $(1)/usr/sbin/
 	$(INSTALL_BIN) ./files/usr/sbin/mf269-uled-save-loop.sh $(1)/usr/sbin/
 	$(INSTALL_BIN) ./files/usr/sbin/mf269-uled-worker.lua $(1)/usr/sbin/
 
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/etc/init.d/mf269-uleds $(1)/etc/init.d/
+	$(INSTALL_BIN) ./files/etc/init.d/mf269-gpio54 $(1)/etc/init.d/
 
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) ./files/etc/config/mf269-leds $(1)/etc/config/
@@ -44,12 +46,26 @@ endef
 define Package/mf269-led-controller/postinst
 #!/bin/sh
 if [ -z "$${IPKG_INSTROOT}" ]; then
-	/usr/sbin/mf269-led-triggers || exit 1
-	/usr/sbin/mf269-leds enable || exit 1
-	/etc/init.d/mf269-uleds enable
-	/etc/init.d/mf269-uleds start
+	if ! /usr/sbin/mf269-led-triggers; then
+		logger -t mf269-led-controller "WARNING: default LED trigger setup failed"
+	fi
+
+	/etc/init.d/mf269-gpio54 enable || logger -t mf269-led-controller "WARNING: could not enable GPIO54 keeper"
+	/etc/init.d/mf269-gpio54 start || logger -t mf269-led-controller "WARNING: could not start GPIO54 keeper"
+
+	if ! /etc/init.d/mf269-uleds enable; then
+		logger -t mf269-led-controller "WARNING: could not enable service"
+	fi
+
+	if ! /etc/init.d/mf269-uleds start; then
+		logger -t mf269-led-controller "WARNING: could not start service"
+	fi
+
 	sleep 2
-	[ ! -x /etc/init.d/led ] || /etc/init.d/led restart
+
+	if [ -x /etc/init.d/led ]; then
+		/etc/init.d/led restart || logger -t mf269-led-controller "WARNING: LED service restart failed"
+	fi
 fi
 exit 0
 endef

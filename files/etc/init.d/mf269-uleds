@@ -4,37 +4,25 @@ START=95
 STOP=10
 USE_PROCD=1
 
+start_led() {
+	procd_open_instance "$1"
+	procd_set_param command /usr/bin/lua /usr/sbin/mf269-uled-worker.lua "$1" "$2" "$3"
+	procd_set_param respawn 3600 5 5
+	procd_close_instance
+}
+
 start_service() {
-    local attempt=0
+	procd_open_instance initializer
+	procd_set_param command /bin/sh /usr/sbin/mf269-aw9106b-init-loop.sh
+	procd_close_instance
 
-    while [ "$attempt" -lt 10 ]; do
-        if /usr/sbin/mf269-leds enable; then
-            logger -t mf269-uleds "AW9106B initialized"
-            break
-        fi
+	start_led wifi_blue mf269:blue:wifi 0x20
+	start_led wifi_orange mf269:orange:wifi 0x21
+	start_led network_blue mf269:blue:network 0x23
+	start_led network_orange mf269:orange:network 0x24
 
-        attempt=$((attempt + 1))
-        sleep 1
-    done
-
-    if [ "$attempt" -ge 10 ]; then
-        logger -t mf269-uleds "ERROR: AW9106B initialization failed"
-    fi
-
-    start_led() {
-        procd_open_instance "$1"
-        procd_set_param command /usr/bin/lua /usr/sbin/mf269-uled-worker.lua "$1" "$2" "$3"
-        procd_set_param respawn 3600 5 5
-        procd_close_instance
-    }
-
-    start_led wifi_blue mf269:blue:wifi 0x20
-    start_led wifi_orange mf269:orange:wifi 0x21
-    start_led network_blue mf269:blue:network 0x23
-    start_led network_orange mf269:orange:network 0x24
-
-    procd_open_instance saver
-    procd_set_param command /bin/sh /usr/sbin/mf269-uled-save-loop.sh
-    procd_set_param respawn 3600 5 5
-    procd_close_instance
+	procd_open_instance saver
+	procd_set_param command /bin/sh /usr/sbin/mf269-uled-save-loop.sh
+	procd_set_param respawn 3600 5 5
+	procd_close_instance
 }

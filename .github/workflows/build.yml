@@ -2,7 +2,7 @@ name: Build MF269 LED Controller
 
 on:
   push:
-    branches: [main, simplify-v1]
+    branches: [main, simplify-v1, r3]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -38,6 +38,7 @@ jobs:
           ./scripts/feeds update base packages luci
           ./scripts/feeds install -p base uci
           ./scripts/feeds install -p packages i2c-tools
+          ./scripts/feeds install -p packages gpiod-tools
           ./scripts/feeds install -p luci luci-lib-nixio
 
       - name: Prepare package
@@ -58,8 +59,8 @@ jobs:
       - name: Collect package
         run: |
           mkdir -p dist
-          find sdk/bin/packages -type f -name 'mf269-led-controller*.apk' -exec cp {} dist/ \;
-          test -n "$(find dist -type f -name '*.apk' -print -quit)"
+          find sdk/bin/packages -type f -name 'mf269-*.apk' -exec cp {} dist/ \;
+          test -f dist/mf269-led-controller-1.0.0-r3.apk
           ls -lh dist/
 
       - name: Upload APK
